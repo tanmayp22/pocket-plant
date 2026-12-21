@@ -9,7 +9,10 @@ import {
   reviveCurrent, setPreviewHour, startOver, switchTo, today, useStore,
 } from '../store/store';
 import { Overlay, SheetFrame } from '../components/SheetFrame';
-import { Art, IconBook, IconChevron, IconPen, IconPot, IconReset, IconTrash } from '../components/icons';
+import { Art, IconBook, IconChevron, IconGoogle, IconPen, IconPot, IconReset, IconTrash, IconUser } from '../components/icons';
+import {
+  accountsEnabled, prepareAccount, sendEmailLink, signInWithGoogle, signOut, syncNow, useAccount, changeEmail, validEmail, verifyEmailCode,
+} from '../store/account';
 
 const fmtHour = (h: number) => { const H = Math.floor(h) % 24, M = Math.round((h - Math.floor(h)) * 60); return `${((H + 11) % 12) + 1}:${String(M).padStart(2, '0')} ${H < 12 ? 'am' : 'pm'}`; };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -38,6 +41,7 @@ function SheetBody() {
     case 'repot': return <Repot />;
     case 'revive': return <Revive />;
     case 'harvest': return <Harvest />;
+    case 'account': return <Account />;
   }
 }
 
@@ -124,11 +128,66 @@ function Garden() {
   );
 }
 
+function AccountRow() {
+  const a = useAccount();
+  if (!accountsEnabled) return null;
+  const signedIn = a.phase === 'signedIn';
+  return (
+    <div className="menu" style={{ marginBottom: 8 }}>
+      <button onClick={() => { prepareAccount(); openSheet({ kind: 'account', back: 'more' }); }}>
+        <IconUser /><span>{signedIn ? 'Account' : 'Sign in to save your garden'}</span>
+        {signedIn ? <small className="acct-mail">{a.email}</small> : <IconChevron />}
+      </button>
+    </div>
+  );
+}
+
+const SYNC_TEXT = { idle: 'Waiting to sync', syncing: 'Syncing…', synced: 'Synced', offline: 'Offline · will sync when you are back', error: 'Could not sync · will retry' } as const;
+
+function Account() {
+  const a = useAccount();
+  const [email, setEmail] = useState('');
+  const [code, setCode] = useState('');
+  if (a.phase === 'signedIn') {
+    return (
+      <SheetFrame title="Account" back="more" foot={<><button className="btn" disabled={a.working} onClick={syncNow}>Sync now</button><button className="btn danger" disabled={a.working} onClick={() => void signOut()}>Sign out</button></>}>
+        <div className="gi"><b>Signed in</b><p className="acct-mail">{a.email}</p></div>
+        <p className="sec">Garden sync <small role="status">{SYNC_TEXT[a.sync]}</small></p>
+        <p className="hint">Your garden is saved to your account and follows you to any phone or computer where you sign in. Changes made offline sync when you reconnect.</p>
+        <p className="hint" style={{ marginTop: 10, fontSize: 14 }}>Signing out keeps your garden in your account. This device starts again with an empty garden.</p>
+      </SheetFrame>
+    );
+  }
+  const err = a.error && <div className="gi warn" role="alert"><p>{a.error}</p></div>;
+  if (a.sentTo) {
+    const ok = code.replace(/\D/g, '').length === 6;
+    return (
+      <SheetFrame title="Check your email" back="more" foot={<><button className="btn" onClick={() => { setCode(''); changeEmail(); }}>Use another email</button><button className="btn pri" disabled={!ok || a.working} onClick={() => void verifyEmailCode(code)}>Sign in</button></>}>
+        {err}
+        <p className="hint" style={{ marginBottom: 12 }}>We sent a sign-in email to <b className="acct-mail">{a.sentTo}</b>. Tap the link in it, or type the 6-digit code from the email here.</p>
+        <label className="field" htmlFor="otp">Code<input id="otp" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && ok) void verifyEmailCode(code); }} /></label>
+        <p className="hint" style={{ marginTop: 10, fontSize: 14 }}>Using the installed app on iPhone? Links open in Safari, so the code is the easiest way.</p>
+      </SheetFrame>
+    );
+  }
+  const okMail = validEmail(email);
+  return (
+    <SheetFrame title="Save your garden" back="more" foot={<button className="btn pri" disabled={!okMail || a.working} onClick={() => void sendEmailLink(email)}>{a.working ? 'Sending…' : 'Email me a sign-in link'}</button>}>
+      {err}
+      <p className="hint" style={{ marginBottom: 12 }}>Sign in to keep your garden safe and grow it on any device. It's optional: you can keep playing as a guest. Plants you already have come with you.</p>
+      <button className="btn google" disabled={a.working || a.phase === 'loading'} onClick={() => void signInWithGoogle()}><IconGoogle />Continue with Google</button>
+      <p className="sec">Or use your email</p>
+      <label className="field" htmlFor="em">Email<input id="em" type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && okMail) void sendEmailLink(email); }} /></label>
+    </SheetFrame>
+  );
+}
+
 function More() {
   const { ui } = useStore();
   const r = current(), p = r ? defOf(r) : null, h = hourNow();
   return (
     <SheetFrame title="More">
+      <AccountRow />
       {r && p && (
         <div className="menu">
           <button onClick={() => openSheet({ kind: 'guide', back: 'more' })}><IconBook /><span>How to grow {p.name.toLowerCase()}</span><IconChevron /></button>

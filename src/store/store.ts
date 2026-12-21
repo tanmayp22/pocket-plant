@@ -9,11 +9,11 @@ import {
 import type { GameState, GrownPlant, PlantRecord } from '../game/types';
 import { pourAnim } from '../scene/runtime';
 import { clockHour } from '../scene/sky';
-import { localStorageAdapter, type StorageAdapter } from './storage';
+import { localStorageAdapter, type LocalAdapter } from './storage';
 
 export type SheetKind =
   | 'progress' | 'garden' | 'more' | 'guide' | 'rename' | 'remove' | 'reset'
-  | 'picker' | 'plant' | 'repot' | 'revive' | 'harvest';
+  | 'picker' | 'plant' | 'repot' | 'revive' | 'harvest' | 'account';
 
 export interface Sheet {
   kind: SheetKind;
@@ -35,16 +35,29 @@ export interface UIState {
 
 interface Snapshot { game: GameState; ui: UIState; version: number }
 
-const storage: StorageAdapter = localStorageAdapter;
+const storage: LocalAdapter = localStorageAdapter;
 let game: GameState = storage.load() ?? freshState();
 let ui: UIState = { sheet: null, previewHour: null, busy: false, toast: null };
 let snap: Snapshot = { game, ui, version: 0 };
 const listeners = new Set<() => void>();
 
-function emit(persist = true) {
-  if (persist) { game.saved = Date.now(); storage.save(game); }
+/**
+ * - 'change': the player changed the garden. Stamp `saved`, store it on this device and tell sync.
+ * - 'local': store on this device only (daily catch-up from `tick`, or a copy that came from sync).
+ *   It doesn't touch `saved`, so simply opening the app never looks newer than another device.
+ * - 'ui': screen state only, nothing to store.
+ */
+type EmitKind = 'change' | 'local' | 'ui';
+let changeHook: (() => void) | null = null;
+/** account.ts listens here to push changes to the server. */
+export function setChangeHook(fn: (() => void) | null) { changeHook = fn; }
+
+function emit(kind: EmitKind = 'change') {
+  if (kind === 'change') game.saved = Date.now();
+  if (kind !== 'ui') storage.save(game);
   snap = { game, ui, version: snap.version + 1 };
   listeners.forEach((l) => l());
+  if (kind === 'change') changeHook?.();
 }
 
 export const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -57,18 +70,19 @@ export const hourNow = () => ui.previewHour ?? clockHour();
 export const current = (): PlantRecord | null => game.plants.find((x) => x.uid === game.cur) ?? null;
 export const isBusy = () => ui.busy;
 export const dayOffset = () => game.offset;
+export const getGame = () => game;
 
 /* ---------- ui ---------- */
 let toastN = 0;
 export function toast(msg: string) {
   ui = { ...ui, toast: { msg, id: ++toastN } };
-  emit(false);
+  emit('ui');
 }
-export function openSheet(sheet: Sheet) { ui = { ...ui, sheet, toast: null }; emit(false); }
+export function openSheet(sheet: Sheet) { ui = { ...ui, sheet, toast: null }; emit('ui'); }
 /** Locked sheets (first seed, revive) can only be closed by their own buttons (force=true). */
 export function closeSheet(force = false) {
   if (!force && isLocked()) return;
-  ui = { ...ui, sheet: null }; emit(false);
+  ui = { ...ui, sheet: null }; emit('ui');
 }
 export function toggleSheet(kind: SheetKind) { ui.sheet?.kind === kind ? closeSheet() : openSheet({ kind }); }
 export function isLocked() {
@@ -77,7 +91,7 @@ export function isLocked() {
   if (k === 'picker' || k === 'plant') return !game.plants.length && !game.grown.length;
   return false;
 }
-export function setPreviewHour(h: number | null) { ui = { ...ui, previewHour: h }; emit(false); }
+export function setPreviewHour(h: number | null) { ui = { ...ui, previewHour: h }; emit('ui'); }
 
 /* ---------- game actions ---------- */
 export function tickAll() { const t = today(); game.plants.forEach((r) => tick(r, t)); }
@@ -187,8 +201,25 @@ export function boot() {
   if (game.cur && !current()) game.cur = game.plants[0]?.uid ?? null;
   const r = current();
   ui = { ...ui, sheet: !game.plants.length ? { kind: 'picker' } : r?.broken ? { kind: 'revive' } : null };
-  emit();
+  emit('local');
 }
-export function minuteTick() { if (ui.busy) return; tickAll(); emit(); }
+export function minuteTick() { if (ui.busy) return; tickAll(); emit('local'); }
+
+/* ---------- sync ---------- */
+/** Replace the garden with a copy from the account (newer, or merged). Keeps the account sheet open. */
+export function adoptGame(next: GameState) {
+  game = structuredClone(next);
+  tickAll();
+  if (game.cur && !current()) game.cur = game.plants[0]?.uid ?? null;
+  const r = current(), keep = ui.sheet?.kind === 'account';
+  ui = { ...ui, sheet: keep ? ui.sheet : !game.plants.length && !game.grown.length ? { kind: 'picker' } : r?.broken ? { kind: 'revive' } : null };
+  emit('local');
+}
+/** After signing out: this device starts again as an empty guest garden (the account keeps its copy). */
+export function resetLocalGarden() {
+  game = freshState();
+  ui = { ...ui, sheet: { kind: 'picker' } };
+  emit('local');
+}
 
 export { frac };

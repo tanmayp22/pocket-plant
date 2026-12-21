@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { plantById } from '../data/plants';
 import {
-  applyWatering, createPlant, frac, freshState, harvest, migrate, modeOf, moisture, revive, reviveCost, stageOf, takeWater, tick, visit,
+  applyWatering, createPlant, frac, freshState, harvest, hasGarden, MAX_PLANTS, mergeGardens, migrate, modeOf, moisture, revive, reviveCost, stageOf, takeWater, tick, visit,
 } from './rules';
 
 const T = 20000;
@@ -98,5 +98,82 @@ describe('care rules', () => {
     expect(s.plants[0]).toMatchObject({ id: 'marigold', name: 'Genda', pot: 'indigo', streak: 2 });
     expect(s.grown[0].pot).toBe('terra');
     expect(s.cur).toBe('p1');
+  });
+});
+
+describe('merging a guest garden into an account', () => {
+  const garden = (ids: string[], uidPrefix: string, t = T) => {
+    const s = freshState();
+    ids.forEach((id, i) => s.plants.push(createPlant(plantById(id), id, 'terra', t, `${uidPrefix}${i}`)));
+    s.cur = s.plants[0]?.uid ?? null;
+    return s;
+  };
+
+  it('knows when a garden is empty', () => {
+    expect(hasGarden(freshState())).toBe(false);
+    expect(hasGarden(garden(['tulsi'], 'a'))).toBe(true);
+    const shelfOnly = freshState(); shelfOnly.grown.push({ id: 'cactus', name: 'C', days: 14, pot: 'terra' });
+    expect(hasGarden(shelfOnly)).toBe(true);
+  });
+
+  it('adds guest plants after the account plants and keeps the account current plant', () => {
+    const acc = garden(['tulsi', 'cactus'], 'a'), guest = garden(['marigold'], 'g');
+    const { state, dropped } = mergeGardens(acc, guest);
+    expect(state.plants.map((x) => x.id)).toEqual(['tulsi', 'cactus', 'marigold']);
+    expect(state.cur).toBe('a0');
+    expect(dropped).toHaveLength(0);
+  });
+
+  it('does not change either input', () => {
+    const acc = garden(['tulsi'], 'a'), guest = garden(['marigold'], 'g');
+    const before = JSON.stringify([acc, guest]);
+    mergeGardens(acc, guest);
+    expect(JSON.stringify([acc, guest])).toBe(before);
+  });
+
+  it('keeps the larger saved water instead of adding them', () => {
+    const acc = garden([], 'a'), guest = garden([], 'g');
+    acc.reserve = 50; guest.reserve = 30;
+    expect(mergeGardens(acc, guest).state.reserve).toBe(50);
+    acc.reserve = 10;
+    expect(mergeGardens(acc, guest).state.reserve).toBe(30);
+  });
+
+  it('combines both shelves', () => {
+    const acc = garden([], 'a'), guest = garden([], 'g');
+    acc.grown.push({ id: 'tulsi', name: 'A', days: 12, pot: 'terra' });
+    guest.grown.push({ id: 'cactus', name: 'B', days: 14, pot: 'glaze' });
+    expect(mergeGardens(acc, guest).state.grown.map((g) => g.name)).toEqual(['A', 'B']);
+  });
+
+  it('stops at the plant limit and reports the plants that did not fit', () => {
+    const acc = garden(['tulsi', 'tulsi', 'tulsi', 'tulsi', 'tulsi'], 'a'), guest = garden(['cactus', 'marigold'], 'g');
+    const { state, dropped } = mergeGardens(acc, guest);
+    expect(state.plants).toHaveLength(MAX_PLANTS);
+    expect(state.plants[5].id).toBe('cactus');
+    expect(dropped.map((x) => x.id)).toEqual(['marigold']);
+  });
+
+  it('gives a guest plant a new id when it clashes with an account plant', () => {
+    const acc = garden(['tulsi'], 'p'), guest = garden(['cactus'], 'p');
+    const { state } = mergeGardens(acc, guest);
+    expect(new Set(state.plants.map((x) => x.uid)).size).toBe(2);
+    expect(state.plants[1]).toMatchObject({ id: 'cactus', uid: 'p0m' });
+  });
+
+  it('moves guest plant days onto the account demo offset so care state is unchanged', () => {
+    const acc = garden([], 'a'); acc.offset = 5;
+    const guest = garden(['cactus'], 'g', T + 2); guest.offset = 2;
+    const { state } = mergeGardens(acc, guest);
+    const r = state.plants[0];
+    expect(r.planted).toBe(T + 5);
+    expect(r.log[0].t).toBe(T + 5);
+    // Same number of days since watering in both gardens means the same mode.
+    expect(modeOf(r, T + 5 + 3).k).toBe(modeOf(guest.plants[0], T + 2 + 3).k);
+  });
+
+  it('picks the first plant as current when the account has none', () => {
+    const { state } = mergeGardens(garden([], 'a'), garden(['tulsi'], 'g'));
+    expect(state.cur).toBe('g0');
   });
 });

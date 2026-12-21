@@ -37,7 +37,10 @@ src/
   game/rules.ts         ALL care rules (pure functions) + migrate()
   game/rules.test.ts
   store/store.ts        app state (useSyncExternalStore), actions, sheet routing
-  store/storage.ts      StorageAdapter (localStorage today, Supabase later)
+  store/storage.ts      StorageAdapter + localStorageAdapter (always used, works offline)
+  store/supabaseAdapter.ts  the signed-in player's row in Supabase (loaded lazily)
+  store/sync.ts         SyncEngine + decide(): newer copy by `saved` wins, first sign-in merges
+  store/account.ts      optional sign-in (email link/code, Google), account state, starts/stops sync
   scene/buildScene.ts   builds the terrace SVG string (sky, city, wall, floor, pot, plant, can)
   scene/runtime.ts      per-frame animation of that SVG (wind, clouds, sun/moon, windows, beacons,
                         planes, birds, shooting stars, plant sway, pour animation)
@@ -47,9 +50,16 @@ src/
   audio/sound.ts        Web Audio chime + water trickle (no files)
   components/           Scene, Hud + Footer + Toast (Chrome.tsx), SheetFrame, icons
   sheets/Sheets.tsx     every bottom sheet: Progress, Garden, More, Guide, Rename, Remove, Reset,
-                        Picker, Plant step (pot + name), Repot, Revive, Harvest
+                        Picker, Plant step (pot + name), Repot, Revive, Harvest, Account
   styles.css            ported 1:1 from the original
+supabase/migrations/    SQL for the `gardens` table, row-level security and push_garden()
+docs/supabase-setup.md  dashboard steps for Supabase, Google sign-in and env vars
 ```
+
+**Saving and sync:** store actions call `emit()` (a real change: stamps `saved`, stores locally, pushes when
+signed in). Daily catch-up (`boot`, `minuteTick`) uses `emit('local')`, which never touches `saved`, so opening
+the app can't look newer than another device. Accounts are off unless `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY` are set.
 
 **Why the scene is SVG strings, not JSX:** the terrace is ~2,000 elements rebuilt when game state changes and
 animated every frame by `runtime.ts` through element ids (`sk0`, `sk1`, `stars`, `sun`, `moon`, `clouds`,
