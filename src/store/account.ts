@@ -26,9 +26,11 @@ export interface AccountState {
   sentTo: string | null;
   error: string | null;
   working: boolean;
+  /** Whether Google sign-in is turned on in Supabase. null = not known yet (or offline): the button stays hidden. */
+  google: boolean | null;
 }
 
-let state: AccountState = { phase: 'guest', email: null, sync: 'idle', sentTo: null, error: null, working: false };
+let state: AccountState = { phase: 'guest', email: null, sync: 'idle', sentTo: null, error: null, working: false, google: null };
 const listeners = new Set<() => void>();
 function set(patch: Partial<AccountState>) { state = { ...state, ...patch }; listeners.forEach((l) => l()); }
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
@@ -143,7 +145,29 @@ export function initAccount() {
 }
 
 /** Opening the account sheet warms up the client so the buttons respond at once. */
-export function prepareAccount() { if (accountsEnabled) void getClient(); }
+export function prepareAccount() {
+  if (!accountsEnabled) return;
+  void getClient();
+  void checkProviders();
+}
+
+/**
+ * Ask Supabase which sign-in methods are switched on (a public endpoint), so the Google button
+ * only appears once Google is enabled in the dashboard. Otherwise tapping it shows a raw error page.
+ */
+let providersChecked = false;
+async function checkProviders() {
+  if (providersChecked) return;
+  try {
+    const res = await fetch(`${URL_}/auth/v1/settings`, { headers: { apikey: KEY! } });
+    if (!res.ok) return;
+    const body = (await res.json()) as { external?: Record<string, unknown> };
+    providersChecked = true;
+    set({ google: body.external?.google === true });
+  } catch {
+    /* offline: try again next time the sheet opens */
+  }
+}
 
 /* ---------- actions (account sheet) ---------- */
 
