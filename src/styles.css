@@ -144,3 +144,5 @@ input[type=range]{width:100%;accent-color:var(--water);min-height:36px}
 /* React: inline SVG strings are wrapped in a span that should not affect layout */
 .art{display:contents}
 #root{display:contents}
+.btn.google{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:#fff;color:#1f1f1f;border:1px solid #dadce0}
+.acct-mail{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55vw}

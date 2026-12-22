@@ -3,3 +3,7 @@ dist
 .DS_Store
 *.local
 *.tsbuildinfo
+
+# local env (Supabase keys for dev)
+.env
+.env*.local

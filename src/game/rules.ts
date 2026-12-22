@@ -138,6 +138,45 @@ export function harvest(state: GameState, r: PlantRecord, t: number) {
   state.cur = state.plants[0]?.uid ?? null;
 }
 
+/** True when a garden has anything worth keeping: a growing plant or a grown one on the shelf. */
+export const hasGarden = (s: GameState): boolean => s.plants.length > 0 || s.grown.length > 0;
+
+export interface MergeResult { state: GameState; dropped: PlantRecord[] }
+
+/**
+ * Merge a guest garden from this device into an account's garden (first sign-in on a device).
+ * - The account garden is the base: its plants, current plant, and demo offset stay.
+ * - Guest plants are added up to MAX_PLANTS; any that don't fit are returned in `dropped`.
+ *   Their day values are shifted onto the account's demo offset so moisture and streaks stay right.
+ * - Shelves are combined (account first).
+ * - Saved water is the larger of the two, not the sum, so signing in can't multiply water.
+ */
+export function mergeGardens(account: GameState, guest: GameState): MergeResult {
+  const out: GameState = structuredClone(account);
+  const shift = account.offset - guest.offset;
+  const taken = new Set(out.plants.map((x) => x.uid));
+  const dropped: PlantRecord[] = [];
+  for (const g of guest.plants) {
+    const r: PlantRecord = structuredClone(g);
+    if (shift) {
+      r.planted += shift; r.lastWater += shift; r.lastVisit += shift;
+      r.canDay += shift; r.processed += shift;
+      r.log = r.log.map((e) => ({ ...e, t: e.t + shift }));
+    }
+    let uid = r.uid;
+    while (taken.has(uid)) uid += 'm';
+    r.uid = uid;
+    if (out.plants.length >= MAX_PLANTS) { dropped.push(r); continue; }
+    out.plants.push(r);
+    taken.add(uid);
+  }
+  out.grown = [...out.grown, ...structuredClone(guest.grown)];
+  out.reserve = Math.max(account.reserve, guest.reserve);
+  out.cur = out.cur && taken.has(out.cur) ? out.cur : out.plants[0]?.uid ?? null;
+  out.saved = Math.max(account.saved, guest.saved);
+  return { state: out, dropped };
+}
+
 /** Accept saved data from any earlier version of the app. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function migrate(o: any): GameState {
