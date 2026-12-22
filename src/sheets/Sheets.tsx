@@ -175,8 +175,12 @@ function Account() {
     <SheetFrame title="Save your garden" back="more" foot={<button className="btn pri" disabled={!okMail || a.working} onClick={() => void sendEmailLink(email)}>{a.working ? 'Sending…' : 'Email me a sign-in link'}</button>}>
       {err}
       <p className="hint" style={{ marginBottom: 12 }}>Sign in to keep your garden safe and grow it on any device. It's optional: you can keep playing as a guest. Plants you already have come with you.</p>
-      <button className="btn google" disabled={a.working || a.phase === 'loading'} onClick={() => void signInWithGoogle()}><IconGoogle />Continue with Google</button>
-      <p className="sec">Or use your email</p>
+      {a.google && (
+        <>
+          <button className="btn google" disabled={a.working || a.phase === 'loading'} onClick={() => void signInWithGoogle()}><IconGoogle />Continue with Google</button>
+          <p className="sec">Or use your email</p>
+        </>
+      )}
       <label className="field" htmlFor="em">Email<input id="em" type="email" inputMode="email" autoComplete="email" autoCapitalize="off" spellCheck={false} value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && okMail) void sendEmailLink(email); }} /></label>
     </SheetFrame>
   );
