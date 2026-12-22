@@ -3,12 +3,14 @@
 Signing in is optional. Without the two `VITE_SUPABASE_*` settings the app builds guest-only and hides the
 account UI, so nothing breaks before this is done.
 
-## 1. Create the project
-1. https://supabase.com → **New project**. For players in India pick the **Mumbai (ap-south-1)** region.
-2. **Project Settings → API**: note the **Project URL** and the **anon public** key. The anon key is meant
-   for the browser; row-level security is what protects the data.
+## 1. Create the project (done)
+The project is **pocket-plant** (ref `ixycfttslfateglpvxjp`) in the **Mumbai (ap-south-1)** region,
+in the "tanm" organization: https://supabase.com/dashboard/project/ixycfttslfateglpvxjp
+- Project URL: `https://ixycfttslfateglpvxjp.supabase.co`
+- Browser key: the **publishable** key (`sb_publishable_…`) from **Project Settings → API Keys**. It is meant
+  for the browser; row-level security is what protects the data.
 
-## 2. Create the table
+## 2. Create the table (done)
 **SQL Editor → New query**, paste [`supabase/migrations/20261221000000_gardens.sql`](../supabase/migrations/20261221000000_gardens.sql),
 **Run**. It creates `public.gardens` (one row per user), turns on row-level security so each user can only
 read and write their own row, and adds `push_garden()`, which only saves a copy newer than the stored one.
@@ -16,6 +18,7 @@ It is safe to run again.
 
 ## 3. Sign-in redirects
 **Authentication → URL Configuration**
+(https://supabase.com/dashboard/project/ixycfttslfateglpvxjp/auth/url-configuration)
 - Site URL: `https://pocket-plant.vercel.app`
 - Redirect URLs:
   - `https://pocket-plant.vercel.app/**`
@@ -24,7 +27,8 @@ It is safe to run again.
 
 ## 4. Email: link and 6-digit code
 On an installed iPhone app, links in emails open in Safari, not in the app. So the email should carry a code
-as well as the link. **Authentication → Emails → Templates → Magic Link**, set the body to:
+as well as the link. **Authentication → Emails → Templates → Magic Link**
+(https://supabase.com/dashboard/project/ixycfttslfateglpvxjp/auth/templates), set the body to:
 
 ```html
 <h2>Sign in to Pocket Garden</h2>
@@ -40,12 +44,12 @@ Settings** (for example Resend, Postmark or Amazon SES).
 1. Google Cloud Console → **APIs & Services → Credentials → Create credentials → OAuth client ID** →
    *Web application*. (Set up the OAuth consent screen first if asked: app name "Pocket Garden".)
 2. **Authorized JavaScript origins:** `https://pocket-plant.vercel.app`
-3. **Authorized redirect URIs:** `https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback`
+3. **Authorized redirect URIs:** `https://ixycfttslfateglpvxjp.supabase.co/auth/v1/callback`
 4. Copy the client ID and secret into Supabase → **Authentication → Sign In / Providers → Google**, enable it.
 
 ## 6. Tell the app where Supabase is
-- **Vercel:** Project → Settings → Environment Variables, for Production and Preview:
-  `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Then redeploy.
+- **Vercel (done):** `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the publishable key) are set for
+  Production, Preview and Development.
 - **Local dev:** copy `.env.example` to `.env.local` and fill in the same two values.
 
 ## How sync behaves
